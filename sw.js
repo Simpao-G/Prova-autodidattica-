@@ -1,5 +1,5 @@
 // Service worker: permette all'app di aprirsi anche offline.
-const CACHE = "animeteca-v18";
+const CACHE = "animeteca-v19";
 const SHELL = [
   "./",
   "index.html",
@@ -8,6 +8,7 @@ const SHELL = [
   "fonts/archivo.woff2",
   "config.js",
   "sync-core.js",
+  "mal-import.js",
   "manifest.webmanifest",
   "icons/icon.svg",
   "icons/icon-180.png",

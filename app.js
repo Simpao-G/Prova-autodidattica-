@@ -1223,9 +1223,11 @@
             <button type="submit" class="real-add" data-acc="login">Accedi</button>
             <button type="submit" class="s-secondary" data-acc="signup">Crea account</button>
           </div>
+          <div class="mal-login" id="malBox">${malActionHtml("login")}</div>
         </form>`;
       return;
     }
+    if (!mal.checked) checkMalLink();
     const state = syncState.status === "idle" && lastSync ? "ok" : syncState.status;
     const status = {
       syncing: "Sincronizzazione in corso…",
@@ -1236,14 +1238,141 @@
     }[state];
     box.innerHTML = `
       <div class="acc-card">
-        <div class="acc-head"><span class="avatar">${esc(user.email.charAt(0))}</span><div><b>${esc(user.email)}</b><p class="acc-status" data-s="${state}">${esc(status)}</p></div></div>
+        <div class="acc-head"><span class="avatar">${esc(accountName(user).charAt(0))}</span><div><b>${esc(accountName(user))}</b><p class="acc-status" data-s="${state}">${esc(status)}</p></div></div>
         <div class="acc-actions">
           <button type="button" class="s-secondary" id="accSync">${icon("sync")}Sincronizza</button>
           <button type="button" class="s-secondary" id="accLogout">${icon("logout")}Esci</button>
         </div>
       </div>
+      ${malCard()}
       ${notifCard()}`;
     if (!push.checked) checkPush();
+  }
+
+  // ---------- MyAnimeList: accesso e importazione ----------
+  // La funzione "mal" di Supabase fa l'accesso a MAL e legge la lista (supabase/functions/mal).
+  // L'app apre MAL in una nuova finestra e intanto chiede ogni 2 secondi se è finito: su iPhone l'app
+  // della Home apre i siti esterni in una finestra con dati separati, quindi il ritorno non arriva qui.
+  const MAL_DOMAIN = "@mal.animeteca.invalid"; // email interna degli account creati con MAL
+  const MAL_NAME_KEY = "animeteca.mal.v1";
+  const MAL_WAIT = 5 * 60 * 1000;
+  const mal = { busy: false, url: "", msg: "", mode: "", link: null, checked: false, run: 0 };
+  try {
+    mal.link = JSON.parse(localStorage.getItem(MAL_NAME_KEY)) || null;
+  } catch {
+    mal.link = null;
+  }
+
+  const isMalAccount = (user) => String(user.email || "").endsWith(MAL_DOMAIN);
+  const accountName = (user) => (isMalAccount(user) ? (mal.link && mal.link.name) || "MyAnimeList" : user.email);
+
+  function setMalLink(link) {
+    mal.link = link;
+    try {
+      if (link) localStorage.setItem(MAL_NAME_KEY, JSON.stringify(link));
+      else localStorage.removeItem(MAL_NAME_KEY);
+    } catch {
+      /* resta solo in memoria */
+    }
+  }
+
+  async function checkMalLink() {
+    mal.checked = true;
+    if (!cloud || !cloud.user()) return;
+    try {
+      const rows = await cloud.rest(`mal_links?select=mal_name&user_id=eq.${cloud.user().id}`);
+      setMalLink(rows && rows[0] ? { name: rows[0].mal_name || "MyAnimeList" } : null);
+      renderAccount();
+    } catch {
+      /* offline o tabella mancante: resta quello che sapevamo */
+    }
+  }
+
+  // Pulsante di avvio, oppure (mentre aspetta) il link per aprire MAL e "Annulla"
+  function malActionHtml(mode) {
+    const msg = mal.msg && mal.mode === mode ? `<p class="acc-msg">${esc(mal.msg)}</p>` : "";
+    if (mal.busy && mal.mode === mode) {
+      if (!mal.url) return `${msg}<p class="acc-sub">Un momento…</p>`;
+      return `<a class="real-add mal-open" id="malOpen" href="${esc(mal.url)}" target="_blank" rel="noopener">${icon("external")}Apri MyAnimeList</a>
+        <p class="acc-sub">Entra con il tuo account MAL nella pagina che si apre, poi torna qui: la lista arriva da sola.</p>
+        <button type="button" class="s-secondary" id="malCancel">Annulla</button>`;
+    }
+    const label = { login: "Accedi con MyAnimeList", link: "Collega MyAnimeList", reimport: "Importa di nuovo" }[mode];
+    const id = { login: "malLogin", link: "malLink", reimport: "malReimport" }[mode];
+    return `${msg}<button type="button" class="${mode === "login" ? "mal-btn" : "s-secondary"}" id="${id}" ${mal.busy ? "disabled" : ""}>${label}</button>`;
+  }
+
+  function malCard() {
+    const linked = Boolean(mal.link);
+    const mode = linked ? "reimport" : "link";
+    const sub = linked
+      ? `Collegato come <b class="mal-name">${esc(mal.link.name)}</b>. Puoi entrare anche con MyAnimeList.`
+      : "Entra anche con il tuo account MAL e importa la tua lista.";
+    return `<div class="acc-card mal-card" id="malBox"><div class="acc-head"><span class="avatar off mal-mark">MAL</span><div><b>MyAnimeList</b></div></div>
+      <p class="acc-sub">${sub}</p>${malActionHtml(mode)}</div>`;
+  }
+
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  async function waitForMal(start, run) {
+    const until = Date.now() + MAL_WAIT;
+    while (Date.now() < until) {
+      await sleep(2000);
+      if (mal.run !== run) return null; // annullato
+      try {
+        const r = await cloud.fn("mal/status", { id: start.id, poll: start.poll });
+        if (r.status !== "waiting") return r;
+      } catch (err) {
+        if (err.status === 404) throw new Error("Richiesta scaduta, riprova.");
+        /* rete assente: riprova al giro dopo */
+      }
+    }
+    throw new Error("Tempo scaduto: riprova quando vuoi.");
+  }
+
+  async function importFromMal(entries) {
+    await loadDB().catch(() => {});
+    const { added } = window.AnimetecaMal.importMal({
+      mal: entries,
+      list,
+      deleted: deleted.anime,
+      dbById: (id) => (db && db.byId.get(id)) || null,
+      now: Date.now(),
+    });
+    if (added.length) {
+      list.unshift(...added);
+      save();
+      renderAll();
+    }
+    return added.length;
+  }
+
+  async function malFlow(mode) {
+    if (mal.busy || !cloud) return;
+    const run = ++mal.run;
+    Object.assign(mal, { busy: true, url: "", msg: "", mode });
+    renderAccount();
+    try {
+      const start = await cloud.fn("mal/start", { mode: mode === "login" ? "login" : "link" }, { auth: mode !== "login" });
+      mal.url = start.url;
+      renderAccount();
+      const r = await waitForMal(start, run);
+      if (!r) return;
+      if (r.status !== "done") throw new Error(r.message || "Non è andata, riprova.");
+      if (r.tokenHash) {
+        await cloud.signInWithTokenHash(r.tokenHash);
+        await syncNow(); // prima la lista già salvata nell'account, così l'importazione non crea doppioni
+      }
+      setMalLink({ name: r.malName || "MyAnimeList" });
+      mal.checked = true;
+      const n = await importFromMal(r.mal || []);
+      toast(n === 1 ? "Importato 1 anime da MyAnimeList" : n ? `Importati ${n} anime da MyAnimeList` : "Nessun anime nuovo da MyAnimeList");
+    } catch (err) {
+      if (mal.run === run) mal.msg = Sync.italian(err.message || String(err));
+    } finally {
+      if (mal.run === run) Object.assign(mal, { busy: false, url: "" });
+      renderAccount();
+    }
   }
 
   // ---------- Notifiche (Web Push) ----------
@@ -1385,10 +1514,20 @@
   $("#accountBox").addEventListener("click", async (e) => {
     if (e.target.closest("#accSync")) return syncNow();
     if (e.target.closest("#notifToggle")) return togglePush();
+    if (e.target.closest("#malLogin")) return malFlow("login");
+    if (e.target.closest("#malLink")) return malFlow("link");
+    if (e.target.closest("#malReimport")) return malFlow("reimport");
+    if (e.target.closest("#malCancel")) {
+      mal.run++;
+      Object.assign(mal, { busy: false, url: "", msg: "" });
+      return renderAccount();
+    }
     if (e.target.closest("#accLogout")) {
       if (!confirm("Uscire dall'account? La lista resta su questo dispositivo, ma non si sincronizza più.")) return;
       if (push.on) await disablePush().catch(() => {}); // niente promemoria per un account da cui sei uscito
       await cloud.signOut();
+      setMalLink(null);
+      mal.checked = false;
       syncState = { status: "idle", error: "" };
       resetCommunity();
       renderAccount();

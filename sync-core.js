@@ -249,6 +249,19 @@
         return { loggedIn: true };
       },
 
+      // Accesso con MyAnimeList: la funzione "mal" dà un token monouso che qui diventa una sessione
+      async signInWithTokenHash(tokenHash) {
+        const json = await call("/auth/v1/verify", { method: "POST", body: { type: "magiclink", token_hash: tokenHash } });
+        setSession(json);
+        return { loggedIn: true };
+      },
+
+      // Funzione del server (Edge Function), es. fn("mal/start", { mode }, { auth: true })
+      async fn(name, body, { auth = false } = {}) {
+        const opts = { method: "POST", body: body || {} };
+        return auth ? authed("/functions/v1/" + name, opts) : call("/functions/v1/" + name, opts);
+      },
+
       async signOut() {
         try {
           if (session) await call("/auth/v1/logout", { method: "POST", token: session.access_token });
