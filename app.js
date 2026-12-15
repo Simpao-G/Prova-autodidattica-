@@ -1241,7 +1241,104 @@
           <button type="button" class="s-secondary" id="accSync">${icon("sync")}Sincronizza</button>
           <button type="button" class="s-secondary" id="accLogout">${icon("logout")}Esci</button>
         </div>
-      </div>`;
+      </div>
+      ${notifCard()}`;
+    if (!push.checked) checkPush();
+  }
+
+  // ---------- Notifiche (Web Push) ----------
+  // Un promemoria la sera se non segni episodi da qualche giorno: lo manda il server (supabase/functions/notifiche).
+  // Su iPhone e iPad funzionano solo con l'app aperta dalla schermata Home.
+  const push = { checked: false, on: false, busy: false, msg: "" };
+  const pushSupported = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+  const isStandalone = () => navigator.standalone === true || window.matchMedia?.("(display-mode: standalone)").matches;
+  const DENIED_MSG = "Le notifiche sono bloccate: riattivale in Impostazioni › Notifiche › Animeteca.";
+
+  function notifCard() {
+    if (!CONFIG.vapidPublicKey) return "";
+    let body;
+    if (!isStandalone()) {
+      body = `<p class="acc-sub">Per riceverle aggiungi l'app alla Home: tocca Condividi › Aggiungi alla schermata Home, apri Animeteca da lì e torna qui.</p>`;
+    } else if (!pushSupported()) {
+      body = `<p class="acc-sub">Su questo dispositivo le notifiche non sono disponibili (serve iOS 16.4 o successivo).</p>`;
+    } else if (Notification.permission === "denied") {
+      body = `<p class="acc-sub">${DENIED_MSG}</p>`;
+    } else {
+      body = `<p class="acc-sub">${push.on ? "Attive su questo dispositivo." : "Un promemoria la sera se non segni episodi da qualche giorno."}</p>
+        ${push.msg ? `<p class="acc-msg">${esc(push.msg)}</p>` : ""}
+        <button type="button" class="${push.on ? "s-secondary" : "real-add"}" id="notifToggle" ${push.busy ? "disabled" : ""}>${push.on ? "Disattiva" : "Attiva"} notifiche</button>`;
+    }
+    return `<div class="acc-card notif-card" id="notifBox"><div class="acc-head"><span class="avatar off">${icon("bell")}</span><div><b>Notifiche</b></div></div>${body}</div>`;
+  }
+
+  async function currentSubscription() {
+    if (!pushSupported()) return null;
+    const reg = await navigator.serviceWorker.ready;
+    return reg.pushManager.getSubscription();
+  }
+
+  async function checkPush() {
+    push.checked = true;
+    if (!CONFIG.vapidPublicKey || !isStandalone() || !pushSupported()) return;
+    try {
+      push.on = Boolean(await currentSubscription());
+    } catch {
+      push.on = false;
+    }
+    renderAccount();
+  }
+
+  function vapidBytes(key) {
+    const b64 = (key + "=".repeat((4 - (key.length % 4)) % 4)).replace(/-/g, "+").replace(/_/g, "/");
+    return Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+  }
+
+  async function enablePush() {
+    // la richiesta del permesso deve partire subito dal tocco (iOS)
+    const answer = await Notification.requestPermission();
+    if (answer !== "granted") {
+      push.msg = answer === "denied" ? DENIED_MSG : "Per attivarle tocca “Consenti” quando te lo chiede.";
+      return;
+    }
+    const reg = await navigator.serviceWorker.ready;
+    const sub =
+      (await reg.pushManager.getSubscription()) ||
+      (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: vapidBytes(CONFIG.vapidPublicKey) }));
+    const j = sub.toJSON();
+    await cloud.rpc("save_push_subscription", { p_endpoint: j.endpoint, p_p256dh: j.keys.p256dh, p_auth: j.keys.auth });
+    push.on = true;
+    toast("Notifiche attive");
+  }
+
+  async function disablePush() {
+    const sub = await currentSubscription();
+    if (sub) {
+      if (cloud && cloud.user()) {
+        await cloud
+          .rest(`push_subscriptions?endpoint=eq.${encodeURIComponent(sub.endpoint)}`, { method: "DELETE", prefer: "return=minimal" })
+          .catch(() => {}); // se non riesce, il server la toglie da solo quando scade
+      }
+      await sub.unsubscribe();
+    }
+    push.on = false;
+  }
+
+  async function togglePush() {
+    if (push.busy) return;
+    push.busy = true;
+    push.msg = "";
+    const turningOn = !push.on;
+    const pending = turningOn ? enablePush() : disablePush();
+    renderAccount();
+    try {
+      await pending;
+      if (!turningOn) toast("Notifiche disattivate");
+    } catch (err) {
+      push.msg = Sync.italian(err.message || String(err));
+    } finally {
+      push.busy = false;
+      renderAccount();
+    }
   }
 
   $("#accountBox").addEventListener("submit", async (e) => {
@@ -1274,8 +1371,10 @@
 
   $("#accountBox").addEventListener("click", async (e) => {
     if (e.target.closest("#accSync")) return syncNow();
+    if (e.target.closest("#notifToggle")) return togglePush();
     if (e.target.closest("#accLogout")) {
       if (!confirm("Uscire dall'account? La lista resta su questo dispositivo, ma non si sincronizza più.")) return;
+      if (push.on) await disablePush().catch(() => {}); // niente promemoria per un account da cui sei uscito
       await cloud.signOut();
       syncState = { status: "idle", error: "" };
       resetCommunity();
@@ -2058,6 +2157,31 @@
     setTimeout(() => openCommunity(), 300);
   }
 
+  // Tocco su una notifica: ...?anime=mal-20 (o un messaggio del service worker se l'app era già aperta)
+  async function openAnimeById(id) {
+    if (!/^(mal|al)-\d+$/.test(id || "")) return;
+    let anime = findItem(id);
+    if (!anime) {
+      await loadDB().catch(() => {});
+      anime = db && db.byId.get(id);
+    }
+    if (anime) showDetail(findItem(anime.id) || anime);
+  }
+  function readAnimeLink() {
+    const params = new URLSearchParams(location.search);
+    if (!params.has("anime")) return;
+    const id = params.get("anime");
+    params.delete("anime");
+    const qs = params.toString();
+    history.replaceState(null, "", location.pathname + (qs ? "?" + qs : "") + location.hash);
+    openAnimeById(id);
+  }
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.addEventListener("message", (e) => {
+      if (e.data && e.data.type === "open-anime") openAnimeById(e.data.id);
+    });
+  }
+
   $("#communitySheet").addEventListener("submit", (e) => {
     e.preventDefault();
     if (e.target.id === "profileForm") createProfile(e.target);
@@ -2413,6 +2537,7 @@
   // ---------- Avvio ----------
   renderAll();
   readInvite();
+  readAnimeLink();
   renderAccount();
   renderBadge();
   handleAuthRedirect().then(() => syncNow());

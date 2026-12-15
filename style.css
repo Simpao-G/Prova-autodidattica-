@@ -1196,3 +1196,8 @@ a { color: inherit; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* Notifiche (menu ⋯) */
+.notif-card .acc-sub { margin: 0; }
+.notif-card button { width: 100%; margin: 0; }
+.notif-card button:disabled { opacity: 0.55; }

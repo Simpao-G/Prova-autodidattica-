@@ -1,5 +1,5 @@
 // Service worker: permette all'app di aprirsi anche offline.
-const CACHE = "animeteca-v17";
+const CACHE = "animeteca-v18";
 const SHELL = [
   "./",
   "index.html",
@@ -60,4 +60,41 @@ self.addEventListener("fetch", (e) => {
         .catch(() => caches.match(req).then((r) => r || caches.match("index.html")))
     );
   }
+});
+
+// Notifiche: le manda il server (supabase/functions/notifiche) come { title, body, animeId }
+self.addEventListener("push", (e) => {
+  let d = {};
+  try {
+    d = e.data ? e.data.json() : {};
+  } catch {
+    d = { body: e.data ? e.data.text() : "" };
+  }
+  e.waitUntil(
+    self.registration.showNotification(d.title || "Animeteca", {
+      body: d.body || "",
+      icon: "icons/icon-192.png",
+      badge: "icons/icon-192.png",
+      tag: "animeteca",
+      data: { animeId: d.animeId || null },
+    })
+  );
+});
+
+// Tocco sulla notifica: apre l'app sulla scheda dell'anime
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  const id = e.notification.data && e.notification.data.animeId;
+  const url = new URL(id ? "./?anime=" + encodeURIComponent(id) : "./", self.registration.scope).href;
+  e.waitUntil(
+    (async () => {
+      const open = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      if (open.length) {
+        await open[0].focus();
+        if (id) open[0].postMessage({ type: "open-anime", id });
+        return;
+      }
+      await self.clients.openWindow(url);
+    })()
+  );
 });
