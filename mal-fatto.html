@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#0b0b0c">
+  <title>Animeteca · MyAnimeList</title>
+  <!-- Pagina di ritorno dall'accesso a MyAnimeList (la apre la funzione "mal" di Supabase). -->
+  <style>
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #0b0b0c; color: #f4f4f5;
+      font: 17px/1.45 -apple-system, system-ui, sans-serif; text-align: center; padding: 24px; box-sizing: border-box; }
+    h1 { font-size: 26px; margin: 0 0 10px; }
+    p { margin: 0 auto; max-width: 340px; color: #a1a1aa; }
+    b { color: #f5c542; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1 id="t">Fatto!</h1>
+    <p id="m">Torna ad <b>Animeteca</b>: la tua lista MyAnimeList arriva da sola. Puoi chiudere questa pagina.</p>
+  </main>
+  <script>
+    (function () {
+      var q = new URLSearchParams(location.search);
+      var esito = q.get("esito");
+      if (esito === "ok") return;
+      document.getElementById("t").textContent = esito === "annullato" ? "Accesso annullato" : "Non è andata";
+      document.getElementById("m").textContent = (q.get("msg") || "Torna ad Animeteca e riprova.").slice(0, 200);
+    })();
+  </script>
+</body>
+</html>

@@ -169,12 +169,11 @@ async function finish(row: Record<string, string>, code: string) {
   return { tokenHash, malName, mal };
 }
 
-function page(title: string, text: string, status = 200) {
-  const html = `<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Animeteca</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0b0c;color:#f4f4f5;font:17px/1.45 -apple-system,system-ui,sans-serif;text-align:center;padding:24px;box-sizing:border-box}
-h1{font-size:24px;margin:0 0 8px}p{margin:0;color:#a1a1aa}b{color:#f5c542}</style></head>
-<body><main><h1>${title}</h1><p>${text}</p></main></body></html>`;
-  return new Response(html, { status, headers: { "Content-Type": "text/html; charset=utf-8" } });
+// Le Edge Functions mostrano l'HTML come testo: la pagina di ritorno sta su GitHub Pages (mal-fatto.html).
+const DONE_PAGE = "https://simpao-g.github.io/Prova-autodidattica-/mal-fatto.html";
+function page(esito: "ok" | "annullato" | "errore", msg = "") {
+  const q = new URLSearchParams({ esito, ...(msg ? { msg } : {}) });
+  return new Response(null, { status: 302, headers: { Location: `${DONE_PAGE}?${q}` } });
 }
 
 async function callback(url: URL) {
@@ -182,24 +181,24 @@ async function callback(url: URL) {
   const rows = state ? await must(`/rest/v1/mal_logins?select=*&state=eq.${encodeURIComponent(state)}&status=eq.waiting`) : [];
   const row = rows[0];
   if (!row || Date.now() - Date.parse(row.created_at) > MAX_AGE) {
-    return page("Richiesta scaduta", "Torna ad Animeteca e riprova.", 400);
+    return page("errore", "Richiesta scaduta: torna ad Animeteca e riprova.");
   }
   const save = (patch: unknown) =>
     must(`/rest/v1/mal_logins?id=eq.${row.id}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify(patch) });
   const code = url.searchParams.get("code");
   if (!code) {
     await save({ status: "error", result: { message: "Accesso a MyAnimeList annullato." } });
-    return page("Accesso annullato", "Torna ad Animeteca.");
+    return page("annullato", "Torna ad Animeteca.");
   }
   try {
     const result = await finish(row, code);
     await save({ status: "done", result });
-    return page("Fatto!", "Torna ad <b>Animeteca</b>: la tua lista MyAnimeList sta arrivando. Puoi chiudere questa pagina.");
+    return page("ok");
   } catch (e) {
     const message = e instanceof Fail ? e.message : "Qualcosa è andato storto, riprova.";
     if (!(e instanceof Fail)) console.error(e);
     await save({ status: "error", result: { message } });
-    return page("Non è andata", message);
+    return page("errore", message);
   }
 }
 
