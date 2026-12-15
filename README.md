@@ -115,6 +115,23 @@ Il pulsante con le due persone, in alto, apre la **Community** (serve l'account)
 le **note personali restano solo tue**. Chi non è tuo amico non vede niente. Queste regole stanno nel
 database (Row Level Security in `supabase/community.sql`), non solo nell'app.
 
+## Accesso con MyAnimeList
+
+Nel menu ⋯ ci sono due pulsanti:
+
+- **Accedi con MyAnimeList** (quando non sei dentro): entri con il tuo account MAL. Se non hai ancora un account
+  Animeteca, se ne crea uno e si importa la tua lista MAL.
+- **Collega MyAnimeList** (quando sei dentro con email): da lì in poi entri anche con MAL e ritrovi la stessa lista.
+  **Importa di nuovo** aggiunge gli anime nuovi messi su MAL.
+
+Importazione: Watching e On Hold → In corso, Plan to Watch → Da vedere, Completed → Visti; i Dropped no. Il voto MAL
+diviso 2 diventa stelle. Gli anime già in Animeteca non si toccano e quelli cancellati non tornano. Su MAL non si
+scrive mai niente.
+
+Come funziona: la funzione `mal` di Supabase fa l'accesso a MAL (chiavi `MAL_CLIENT_ID` e `MAL_CLIENT_SECRET` nei
+segreti delle Edge Functions, dall'app registrata su myanimelist.net/apiconfig) e l'app aspetta il risultato.
+Tabelle in `supabase/mal.sql`; pagina di ritorno `mal-fatto.html`.
+
 ## Notifiche
 
 Se non segni episodi da **3 giorni**, la sera verso le 20 arriva un promemoria breve e ogni volta diverso,
@@ -157,11 +174,12 @@ e apri <http://localhost:8000>.
 | `style.css` | grafica |
 | `app.js` | logica: lista, ricerca, episodi, stagioni, voti, community, backup |
 | `sync-core.js` | unione dei dati tra dispositivi e collegamento a Supabase |
+| `mal-import.js` | conversione della lista MyAnimeList |
 | `config.js` | indirizzo e chiave pubblica del progetto Supabase |
-| `supabase/` | script SQL da eseguire una volta su Supabase (`setup.sql`, `community.sql`, `notifiche.sql`) e la funzione delle notifiche (`functions/notifiche`) |
+| `supabase/` | script SQL da eseguire una volta su Supabase (`setup.sql`, `community.sql`, `notifiche.sql`, `mal.sql`) e le funzioni (`functions/notifiche`, `functions/mal`) |
 | `data/` | database degli anime (generato in automatico, non modificarlo a mano) |
 | `scripts/build-db.mjs` | script che crea il database da AniList |
 | `scripts/build-rankings.mjs`, `scripts/rankings-core.mjs` | classifiche settimanali (`data/rankings.json`) |
-| `tests/` | prove automatiche: `node --test tests/*.test.mjs`, `node tests/rankings-ui.cjs` e `node tests/notifiche-ui.cjs` |
+| `tests/` | prove automatiche: `node --test tests/*.test.mjs`, `node tests/rankings-ui.cjs`, `node tests/notifiche-ui.cjs` e `node tests/mal-ui.cjs` |
 | `sw.js` | service worker per funzionare offline |
 | `manifest.webmanifest`, `icons/` | nome e icona dell'app installata |
