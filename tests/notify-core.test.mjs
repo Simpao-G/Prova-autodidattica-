@@ -111,3 +111,16 @@ test("null con lista vuota e senza consigli", () => {
   const done = pick({ list: [{ id: "a", title: "A", status: "done", ep: 12, episodes: 12, updatedAt: NOW - 9 * DAY }] });
   assert.equal(done.notification, null);
 });
+
+test("l'orario della sera non sposta il ritmo: qualche ora di margine", () => {
+  const H = 3600000;
+  // segnato alle 20 UTC di 3 giorni fa, giro delle 19 UTC: è comunque il terzo giorno
+  const late = pick({ list: [watching({ updatedAt: NOW - 3 * DAY + H })] });
+  assert.ok(late.notification, "terzo giorno anche se mancano pochi minuti alle 72 ore");
+  // ultima notifica partita qualche secondo più tardi due giorni fa
+  const gap = pick({ list: [watching({ updatedAt: NOW - 9 * DAY })], state: { lastSentAt: NOW - 2 * DAY + 30000, lastKind: "time", streak: 1 } });
+  assert.ok(gap.notification, "due giorni dopo anche se il giro precedente era partito un po' dopo");
+  // ma non il giorno dopo, né dopo solo 2 giorni e mezzo senza attività
+  assert.equal(pick({ state: { lastSentAt: NOW - DAY - 2 * H, lastKind: "time", streak: 1 } }).notification, null);
+  assert.equal(pick({ list: [watching({ updatedAt: NOW - 2.5 * DAY })] }).notification, null);
+});

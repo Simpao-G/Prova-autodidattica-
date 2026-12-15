@@ -20,6 +20,13 @@ create table if not exists public.push_subscriptions (
   created_at timestamptz not null default now()
 );
 create index if not exists push_subscriptions_user_idx on public.push_subscriptions (user_id);
+-- Solo i server di notifica di Apple, Google, Mozilla e Microsoft: il server non deve mandare richieste altrove.
+alter table public.push_subscriptions drop constraint if exists push_subscriptions_endpoint_check;
+alter table public.push_subscriptions drop constraint if exists push_subscriptions_endpoint_host;
+alter table public.push_subscriptions add constraint push_subscriptions_endpoint_host check (
+  char_length(endpoint) <= 1000
+  and endpoint ~ '^https://(web\.push\.apple\.com|fcm\.googleapis\.com|updates\.push\.services\.mozilla\.com|[a-z0-9.-]+\.notify\.windows\.com)/'
+);
 
 -- Per utente: ultima notifica, tipo usato, quante di fila. Solo per la funzione del server.
 create table if not exists public.push_state (
@@ -48,7 +55,7 @@ create policy "Notifiche: tolgo le mie iscrizioni" on public.push_subscriptions
 -- push_state: nessuna regola = nessun accesso dall'app.
 
 -- Salva l'iscrizione di questo dispositivo. Se il dispositivo era di un altro account (cambio utente),
--- passa a quello attuale.
+-- passa a quello attuale. Al massimo 10 dispositivi per account: oltre, si tolgono i più vecchi.
 create or replace function public.save_push_subscription(p_endpoint text, p_p256dh text, p_auth text)
 returns void language plpgsql security definer set search_path = '' as $$
 begin
@@ -59,6 +66,9 @@ begin
   values (auth.uid(), p_endpoint, p_p256dh, p_auth)
   on conflict (endpoint) do update
     set user_id = excluded.user_id, p256dh = excluded.p256dh, auth = excluded.auth, created_at = now();
+  delete from public.push_subscriptions
+  where user_id = auth.uid()
+    and id not in (select id from public.push_subscriptions where user_id = auth.uid() order by created_at desc, id desc limit 10);
 end $$;
 revoke all on function public.save_push_subscription(text, text, text) from public, anon;
 grant execute on function public.save_push_subscription(text, text, text) to authenticated;
@@ -136,3 +146,7 @@ select cron.schedule('notifiche-sera', '0 19 * * *', $job$
     body := '{}'::jsonb,
     timeout_milliseconds := 60000);
 $job$);
+
+-- Nota: le tabelle di pg_net (net.http_request_queue, net._http_response) contengono per poco il segreto e le
+-- risposte. Sono di supabase_admin (non si possono restringere da qui) e lo schema "net" non è esposto dalle API
+-- di Supabase, quindi l'app non le raggiunge. Non aggiungere "net" agli schemi esposti.

@@ -19,22 +19,24 @@ const CONFIG = `window.ANIMETECA_CONFIG={supabaseUrl:"https://sb.test",supabaseK
 const SESSION = { access_token: "t", refresh_token: "r", expires_at: Date.now() + 3600e3, user: { id: "u1", email: "io@example.com" } };
 
 // standalone: app aperta dalla Home; permission: stato iniziale del permesso; answer: risposta alla richiesta
-function fakes({ standalone, permission, answer }) {
+function fakes({ standalone, permission, answer, subscribed = false }) {
   return `(() => {
     let sub = null;
     const calls = (window.__push = { subscribe: 0, unsubscribe: 0 });
     Object.defineProperty(navigator, "standalone", { get: () => ${standalone} });
     window.PushManager = function () {};
     window.Notification = { permission: "${permission}", requestPermission: async () => (window.Notification.permission = "${answer}") };
+    const make = () => ({
+      endpoint: "https://push.example/abc",
+      toJSON: () => ({ endpoint: "https://push.example/abc", keys: { p256dh: "P", auth: "A" } }),
+          unsubscribe: async () => { calls.unsubscribe++; sub = null; return true; },
+    });
+    if (${subscribed}) sub = make();
     const pushManager = {
       getSubscription: async () => sub,
       subscribe: async () => {
         calls.subscribe++;
-        sub = {
-          endpoint: "https://push.example/abc",
-          toJSON: () => ({ endpoint: "https://push.example/abc", keys: { p256dh: "P", auth: "A" } }),
-          unsubscribe: async () => { calls.unsubscribe++; sub = null; return true; },
-        };
+        sub = make();
         return sub;
       },
     };
@@ -47,7 +49,7 @@ function fakes({ standalone, permission, answer }) {
 
 async function open(browser, opts, url = "https://app.test/") {
   const ctx = await browser.newContext({ ...devices["iPhone 13"], serviceWorkers: "block" });
-  const server = { rpc: [], deletes: [] };
+  const server = { rpc: [], deletes: [], rpcFail: Boolean(opts.rpcFail) };
   await ctx.addInitScript(fakes(opts));
   await ctx.addInitScript((s) => localStorage.setItem("animeteca.auth.v1", JSON.stringify(s)), SESSION);
   await ctx.route("https://app.test/**", (route) => {
@@ -65,6 +67,7 @@ async function open(browser, opts, url = "https://app.test/") {
     const p = new URL(req.url()).pathname;
     if (p === "/rest/v1/rpc/save_push_subscription") {
       server.rpc.push(JSON.parse(req.postData()));
+      if (server.rpcFail) return route.fulfill({ status: 500, contentType: "application/json", body: '{"message":"errore del server"}' });
       return route.fulfill({ status: 204, body: "" });
     }
     if (p === "/rest/v1/push_subscriptions" && req.method() === "DELETE") {
@@ -135,6 +138,25 @@ async function openMenu(page) {
     assert.match(await text(blocked, "#notifBox"), /Impostazioni/);
     assert.equal(await blocked.locator("#notifToggle").count(), 0);
     await blocked.context().close();
+
+    // iscrizione già presente sul dispositivo: a ogni apertura si ricorda al server (per l'account attuale)
+    const again = await open(browser, { standalone: true, permission: "granted", answer: "granted", subscribed: true });
+    await openMenu(again);
+    await again.waitForFunction(() => /Disattiva/.test(document.querySelector("#notifToggle")?.textContent || ""));
+    assert.equal(again.server.rpc.length, 1, "iscrizione salvata di nuovo all'apertura");
+    assert.deepEqual(again.errors, []);
+    await again.context().close();
+
+    // il server non salva l'iscrizione: il dispositivo la toglie e la riga resta su "Attiva"
+    const fail = await open(browser, { standalone: true, permission: "default", answer: "granted", rpcFail: true });
+    await openMenu(fail);
+    await fail.click("#notifToggle");
+    await fail.waitForFunction(() => window.__push.unsubscribe === 1);
+    await fail.waitForFunction(() => !document.querySelector("#notifToggle").disabled);
+    assert.doesNotMatch(await text(fail, "#notifToggle"), /Disattiva/, "resta Attiva se il server non l'ha salvata");
+    assert.match(await text(fail, "#notifBox"), /errore del server/);
+    assert.deepEqual(fail.errors, []);
+    await fail.context().close();
 
     // tocco sulla notifica: ?anime=mal-20 apre la scheda di Naruto e pulisce l'indirizzo
     const link = await open(browser, { standalone: true, permission: "granted", answer: "granted" }, "https://app.test/?anime=mal-20");

@@ -88,6 +88,7 @@ async function runForUser(u: UserInput, mode: { dry: boolean; test: boolean }, n
       await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload, {
         TTL: 12 * 3600,
         urgency: "normal",
+        timeout: 10000, // un server lento non deve bloccare gli altri invii
       });
       sent++;
     } catch (e) {

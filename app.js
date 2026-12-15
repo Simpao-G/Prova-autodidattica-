@@ -1281,11 +1281,20 @@
     push.checked = true;
     if (!CONFIG.vapidPublicKey || !isStandalone() || !pushSupported()) return;
     try {
-      push.on = Boolean(await currentSubscription());
+      const sub = await currentSubscription();
+      push.on = Boolean(sub);
+      // a ogni apertura si ricorda al server l'iscrizione, per l'account attuale (se era andata persa o
+      // apparteneva a un account da cui si è usciti, torna a posto)
+      if (sub && cloud && cloud.user()) saveSubscription(sub).catch(() => {});
     } catch {
       push.on = false;
     }
     renderAccount();
+  }
+
+  function saveSubscription(sub) {
+    const j = sub.toJSON();
+    return cloud.rpc("save_push_subscription", { p_endpoint: j.endpoint, p_p256dh: j.keys.p256dh, p_auth: j.keys.auth });
   }
 
   function vapidBytes(key) {
@@ -1304,8 +1313,12 @@
     const sub =
       (await reg.pushManager.getSubscription()) ||
       (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: vapidBytes(CONFIG.vapidPublicKey) }));
-    const j = sub.toJSON();
-    await cloud.rpc("save_push_subscription", { p_endpoint: j.endpoint, p_p256dh: j.keys.p256dh, p_auth: j.keys.auth });
+    try {
+      await saveSubscription(sub);
+    } catch (err) {
+      await sub.unsubscribe().catch(() => {}); // senza il server non arriverebbe niente: meglio dire "Attiva"
+      throw err;
+    }
     push.on = true;
     toast("Notifiche attive");
   }

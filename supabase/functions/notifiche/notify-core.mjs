@@ -6,6 +6,9 @@ const QUIET_DAYS = 3; // giorni senza attività prima di avvisare
 const GAP_DAYS = 2; // giorni minimi tra due notifiche
 const MAX_STREAK = 4; // notifiche di fila senza attività, poi basta
 const MAX_BODY = 60;
+// Il giro parte ogni sera alla stessa ora: qualche ora di margine evita che 3 giorni diventino 4 (o 2 diventino 3)
+// per pochi minuti di differenza.
+const SLACK = 6 * 3600000;
 
 const eps = (n) => (n === 1 ? "1 episodio" : `${n} episodi`);
 
@@ -65,7 +68,7 @@ function candidates(list, recs, now, activity) {
       if (left >= 1 && left <= 3) out.push({ kind: "almost", ...base, data: { ep, left } });
       if (ref.duration > 0) out.push({ kind: "time", ...base, data: { ep, min: ref.duration } });
       if (ep > 0) {
-        const days = Math.floor((now - (ref.updatedAt || activity)) / DAY);
+        const days = Math.round((now - (ref.updatedAt || activity)) / DAY);
         if (days >= QUIET_DAYS) out.push({ kind: "paused", ...base, data: { ep, days } });
       }
     }
@@ -85,8 +88,8 @@ export function pickNotification({ list = [], log = [], recs = [], state = {}, n
   const st = { lastSentAt: state.lastSentAt ?? null, lastKind: state.lastKind ?? null, streak: state.streak || 0 };
   if (st.lastSentAt != null && activity > st.lastSentAt) st.streak = 0;
 
-  const quiet = now - activity >= QUIET_DAYS * DAY;
-  const gapOk = st.lastSentAt == null || now - st.lastSentAt >= GAP_DAYS * DAY;
+  const quiet = now - activity >= QUIET_DAYS * DAY - SLACK;
+  const gapOk = st.lastSentAt == null || now - st.lastSentAt >= GAP_DAYS * DAY - SLACK;
   if (!quiet || !gapOk || st.streak >= MAX_STREAK) return { notification: null, state: st };
 
   const all = candidates(list, recs, now, activity);
