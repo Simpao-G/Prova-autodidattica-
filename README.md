@@ -115,6 +115,18 @@ Il pulsante con le due persone, in alto, apre la **Community** (serve l'account)
 le **note personali restano solo tue**. Chi non è tuo amico non vede niente. Queste regole stanno nel
 database (Row Level Security in `supabase/community.sql`), non solo nell'app.
 
+## Notifiche
+
+Se non segni episodi da **3 giorni**, la sera verso le 20 arriva un promemoria breve e ogni volta diverso,
+per esempio "Death Note: mancano 24 episodi", "Ancora 2 episodi e Monster è finito" o
+"Marco ti ha consigliato Frieren". Toccandolo si apre la scheda di quell'anime.
+
+- Si attivano dal menu ⋯ → **Notifiche** → **Attiva notifiche** (serve l'account).
+- Su iPhone e iPad funzionano solo con l'app **aggiunta alla schermata Home** e aperta da lì (iOS 16.4 o successivo).
+- Non insistono: al massimo una ogni 2 giorni, e dopo 4 di fila senza episodi segnati si fermano finché non ne segni uno.
+- Le manda Supabase (Edge Function `notifiche`, avviata ogni giorno alle 19:00 UTC da `pg_cron`).
+  Le chiavi stanno nel Vault di Supabase, non nel repository. Tabelle e orario: `supabase/notifiche.sql`.
+
 ## Metterla sul telefono
 
 L'app va pubblicata online una volta sola. Il modo più semplice è GitHub Pages:
@@ -146,10 +158,10 @@ e apri <http://localhost:8000>.
 | `app.js` | logica: lista, ricerca, episodi, stagioni, voti, community, backup |
 | `sync-core.js` | unione dei dati tra dispositivi e collegamento a Supabase |
 | `config.js` | indirizzo e chiave pubblica del progetto Supabase |
-| `supabase/` | script SQL da eseguire una volta su Supabase (`setup.sql`, `community.sql`) |
+| `supabase/` | script SQL da eseguire una volta su Supabase (`setup.sql`, `community.sql`, `notifiche.sql`) e la funzione delle notifiche (`functions/notifiche`) |
 | `data/` | database degli anime (generato in automatico, non modificarlo a mano) |
 | `scripts/build-db.mjs` | script che crea il database da AniList |
 | `scripts/build-rankings.mjs`, `scripts/rankings-core.mjs` | classifiche settimanali (`data/rankings.json`) |
-| `tests/` | prove automatiche: `node --test tests/*.test.mjs` e `node tests/rankings-ui.cjs` |
+| `tests/` | prove automatiche: `node --test tests/*.test.mjs`, `node tests/rankings-ui.cjs` e `node tests/notifiche-ui.cjs` |
 | `sw.js` | service worker per funzionare offline |
 | `manifest.webmanifest`, `icons/` | nome e icona dell'app installata |

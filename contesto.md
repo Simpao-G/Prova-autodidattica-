@@ -1,6 +1,6 @@
 # Animeteca: contesto tecnico del progetto
 
-Riassunto per chi riprende il lavoro (persona o assistente AI). Aggiornato al 20/11/2026, **versione 17**.
+Riassunto per chi riprende il lavoro (persona o assistente AI). Aggiornato al 15/12/2026, **versione 18**.
 
 ## 1. Cos'è
 
@@ -42,7 +42,7 @@ sw.js (offline)                        traduzioni EN->IT (OPUS-MT)
   | `animeteca.profile.v1` | profilo Community |
   | `animeteca.pub.v1` | impronte della lista già pubblicata per gli amici |
 
-- **Offline**: `sw.js` con cache `animeteca-v17`.
+- **Offline**: `sw.js` con cache `animeteca-v18`. Gestisce anche le notifiche (`push`, `notificationclick`).
   - I file dell'app si chiedono prima alla rete, poi alla cache.
   - Le copertine di AniList e MyAnimeList si prendono prima dalla cache.
   - **Va alzato il numero della cache a ogni versione.**
@@ -106,6 +106,13 @@ sw.js (offline)                        traduzioni EN->IT (OPUS-MT)
    - si aprono con la coppa in alto, schede **Migliori** (100), **Generi** (18 × 50) e **Anno** (5 anni × 50);
    - il tocco su un anime apre la sua scheda;
    - il calcolo è descritto nella sezione 4.
+9. **Notifiche** (dalla v18):
+   - riga Notifiche nel menu ⋯ (solo con l'account; fuori dalla Home mostra le istruzioni);
+   - ogni giorno alle 19:00 UTC `pg_cron` chiama la Edge Function `notifiche` con un segreto del Vault;
+   - si manda solo dopo 3 giorni senza attività, a distanza di almeno 2 giorni, e non più di 4 di fila;
+   - 6 tipi di messaggio (episodi mancanti, quasi finito, tempo, pausa, da vedere, consiglio di un amico), corpo
+     ≤ 60 caratteri, mai lo stesso tipo due volte di fila: logica in `supabase/functions/notifiche/notify-core.mjs`;
+   - il tocco apre `./?anime=<id>`.
 
 **Tolti nella v16**, su richiesta del proprietario: il timer di visione, il segnalibro per AnimeSaturn e il tempo
 inserito a mano.
@@ -124,6 +131,8 @@ inserito a mano.
 | Classifiche: voto = media tra AniList e la "media dei siti" del database pubblico **manami-project/anime-offline-database** (licenza ODbL) | Jikan (MyAnimeList) non risponde ai server di GitHub |
 | Classifiche: la media dei siti vale solo per anime già finiti; serve un voto AniList; soglie di popolarità AniList (20.000 per Migliori e Generi, 2.000 per Anno); una voce per id | evita gli anime non ancora usciti con voto 10 "di attesa" e i doppioni |
 | Niente classifica degli episodi né di Reddit | non c'è una fonte raggiungibile per i voti degli episodi; gli r/anime Awards sono pubblicati in automatico solo per 2017-2018 e Reddit blocca l'accesso diretto |
+| Notifiche Web Push da Supabase (pg_cron + Edge Function) | arrivano ad app chiusa, gratis; le chiavi VAPID le crea la funzione e le salva nel Vault, così non passano da repository o chat |
+| Ping `public.ping()` due volte a settimana (`.github/workflows/keep-alive.yml`) | Supabase gratuito mette in pausa i progetti inattivi: è successo a dicembre 2026 e la sincronizzazione si era fermata |
 | Scritta "animeteca" nascosta sotto i 480 px | con 5 pulsanti in alto non c'è posto (resta il logo) |
 
 ## 5. File principali
@@ -140,15 +149,17 @@ inserito a mano.
 | `scripts/translate.py`, `scripts/prepare-translator.sh` | traduzione delle descrizioni |
 | `scripts/rankings-core.mjs` | calcolo delle classifiche (puro, testabile) |
 | `scripts/build-rankings.mjs` | scarica la media dei siti e scrive `data/rankings.json` |
-| `supabase/setup.sql`, `supabase/community.sql` | tabelle e regole di sicurezza (da eseguire nel SQL Editor di Supabase) |
+| `supabase/setup.sql`, `supabase/community.sql`, `supabase/notifiche.sql` | tabelle e regole di sicurezza (da eseguire nel SQL Editor di Supabase) |
+| `supabase/functions/notifiche/` | Edge Function delle notifiche (`index.ts`) e scelta del messaggio (`notify-core.mjs`, testata in Node) |
+| `supabase/keep-alive.sql`, `.github/workflows/keep-alive.yml` | ping che evita la pausa di Supabase |
 | `.github/workflows/update-db.yml` | aggiornamento settimanale |
-| `tests/` | prove automatiche delle classifiche |
+| `tests/` | prove automatiche (classifiche, notifiche) |
 | `docs/superpowers/` | progetto, piano e verifica delle fonti delle Classifiche |
 | `.agents/skills/find-skills`, `.claude/skills/`, `skills-lock.json` | skill "find-skills" installata con `npx skills` |
 
 **Come lavorare:**
 - per provare l'app sul computer: `python3 -m http.server 8000`, poi apri http://localhost:8000;
-- prove automatiche: `node --test tests/*.test.mjs` e `node tests/rankings-ui.cjs` (serve Playwright);
+- prove automatiche: `node --test tests/*.test.mjs`, `node tests/rankings-ui.cjs` e `node tests/notifiche-ui.cjs` (serve Playwright);
 - per pubblicare basta fare push sul branch: a ogni versione alza il numero in `index.html` e la cache in `sw.js`.
 
 ## 6. Cosa resta da fare
