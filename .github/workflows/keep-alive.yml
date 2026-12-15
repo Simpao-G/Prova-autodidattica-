@@ -1,0 +1,33 @@
+name: Tieni sveglio Supabase
+
+# Supabase mette in pausa i progetti gratuiti dopo circa una settimana senza attività:
+# a quel punto la sincronizzazione tra dispositivi si ferma. Due volte a settimana
+# questo workflow chiama la funzione public.ping() del database (non legge né scrive dati).
+on:
+  schedule:
+    - cron: "23 6 * * 1,4" # lunedì e giovedì
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ping al database
+        run: |
+          # indirizzo e chiave pubblica (non segreta) presi da config.js
+          URL=$(grep -oE 'https://[a-z0-9]+\.supabase\.co' config.js | head -1)
+          KEY=$(grep -oE 'sb_publishable_[A-Za-z0-9_-]+' config.js | head -1)
+          for i in 1 2 3; do
+            if curl -fsS --max-time 30 -X POST "$URL/rest/v1/rpc/ping" \
+              -H "apikey: $KEY" -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" -d '{}'; then
+              echo; echo "Supabase sveglio"; exit 0
+            fi
+            echo "tentativo $i fallito, riprovo…"; sleep 20
+          done
+          echo "::error::Supabase non risponde: il progetto potrebbe essere in pausa (supabase.com → Restore project)"
+          exit 1
