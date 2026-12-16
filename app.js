@@ -1357,12 +1357,13 @@
       mal.url = start.url;
       renderAccount();
       const r = await waitForMal(start, run);
-      if (!r) return;
+      if (!r || mal.run !== run) return;
       if (r.status !== "done") throw new Error(r.message || "Non è andata, riprova.");
-      if (r.tokenHash) {
-        await cloud.signInWithTokenHash(r.tokenHash);
-        await syncNow(); // prima la lista già salvata nell'account, così l'importazione non crea doppioni
-      }
+      if (r.tokenHash) await cloud.signInWithTokenHash(r.tokenHash);
+      // prima la lista già salvata nell'account (anche le cancellazioni fatte altrove), così l'importazione
+      // non crea doppioni e non fa tornare anime cancellati su un altro dispositivo
+      await syncNow();
+      if (mal.run !== run) return;
       setMalLink({ name: r.malName || "MyAnimeList" });
       mal.checked = true;
       const n = await importFromMal(r.mal || []);
@@ -1526,6 +1527,8 @@
       if (!confirm("Uscire dall'account? La lista resta su questo dispositivo, ma non si sincronizza più.")) return;
       if (push.on) await disablePush().catch(() => {}); // niente promemoria per un account da cui sei uscito
       await cloud.signOut();
+      mal.run++; // un accesso MAL in attesa non deve più toccare la lista
+      Object.assign(mal, { busy: false, url: "", msg: "" });
       setMalLink(null);
       mal.checked = false;
       syncState = { status: "idle", error: "" };
@@ -1928,11 +1931,17 @@
       ${view.tab === "recs" ? recsHtml() : view.tab === "friends" ? friendsHtml() : feedHtml()}`;
   }
 
+  // Nome utente proposto: quello di MyAnimeList, se è collegato e va bene come nome
+  function suggestedUsername() {
+    const name = mal.link ? String(mal.link.name || "").toLowerCase().replace(/[^a-z0-9_.]/g, "").slice(0, 20) : "";
+    return USERNAME_RE.test(name) ? name : "";
+  }
+
   function profileFormHtml() {
     return `<form class="comm-intro" id="profileForm" autocomplete="off" novalidate>
         <h3 class="display">Scegli il tuo nome utente</h3>
         <p>I tuoi amici ti trovano con questo nome: dev'essere solo tuo.</p>
-        <label class="at-field"><span>@</span><input id="pfUser" name="username" placeholder="nome_utente" maxlength="21" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="next"></label>
+        <label class="at-field"><span>@</span><input id="pfUser" name="username" placeholder="nome_utente" value="${esc(suggestedUsername())}" maxlength="21" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="next"></label>
         <input id="pfName" class="plain-input" name="display" placeholder="Il tuo nome (facoltativo)" maxlength="40" enterkeyhint="done">
         <p class="hint">${USERNAME_HELP}</p>
         <p class="form-msg" id="profileMsg">${esc(view.profileMsg)}</p>

@@ -1,6 +1,6 @@
 # Animeteca: contesto tecnico del progetto
 
-Riassunto per chi riprende il lavoro (persona o assistente AI). Aggiornato al 15/12/2026, **versione 19**.
+Riassunto per chi riprende il lavoro (persona o assistente AI). Aggiornato al 15/12/2026, **versione 20**.
 
 ## 1. Cos'è
 
@@ -42,7 +42,7 @@ sw.js (offline)                        traduzioni EN->IT (OPUS-MT)
   | `animeteca.profile.v1` | profilo Community |
   | `animeteca.pub.v1` | impronte della lista già pubblicata per gli amici |
 
-- **Offline**: `sw.js` con cache `animeteca-v19`. Gestisce anche le notifiche (`push`, `notificationclick`).
+- **Offline**: `sw.js` con cache `animeteca-v20`. Gestisce anche le notifiche (`push`, `notificationclick`).
   - I file dell'app si chiedono prima alla rete, poi alla cache.
   - Le copertine di AniList e MyAnimeList si prendono prima dalla cache.
   - **Va alzato il numero della cache a ogni versione.**

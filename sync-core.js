@@ -116,6 +116,7 @@
     [/at least 6 characters|password should be/i, "La password deve avere almeno 6 caratteri."],
     [/email not confirmed/i, "Prima devi confermare l'email: apri il link che ti è arrivato."],
     [/unable to validate email|invalid format|invalid email/i, "Questa email non sembra valida."],
+    [/token has expired|otp_expired|invalid.*token/i, "Accesso scaduto: riprova."],
     [/rate limit|too many/i, "Troppi tentativi: aspetta un minuto e riprova."],
     [/signups not allowed|signup is disabled/i, "La creazione di nuovi account è disattivata."],
     [/failed to fetch|network|load failed/i, "Nessuna connessione a internet."],

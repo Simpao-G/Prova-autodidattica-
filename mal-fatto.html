@@ -25,7 +25,18 @@
       var esito = q.get("esito");
       if (esito === "ok") return;
       document.getElementById("t").textContent = esito === "annullato" ? "Accesso annullato" : "Non è andata";
-      document.getElementById("m").textContent = (q.get("msg") || "Torna ad Animeteca e riprova.").slice(0, 200);
+      // Solo messaggi fissi (stessi codici della funzione "mal"): il testo non arriva mai dall'indirizzo.
+      var MSG = {
+        scaduta: "Richiesta scaduta: torna ad Animeteca e riprova.",
+        mal: "MyAnimeList non risponde, riprova più tardi.",
+        conferma: "MyAnimeList non ha confermato l'accesso, riprova.",
+        profilo: "Profilo MyAnimeList non trovato.",
+        occupato: "Questo MyAnimeList è già collegato a un altro account Animeteca.",
+        altro: "Animeteca è già collegata a un altro account MyAnimeList: su MyAnimeList entra con quello e riprova."
+      };
+      var code = q.get("code");
+      document.getElementById("m").textContent =
+        (Object.prototype.hasOwnProperty.call(MSG, code) ? MSG[code] : "Torna ad Animeteca e riprova.");
     })();
   </script>
 </body>

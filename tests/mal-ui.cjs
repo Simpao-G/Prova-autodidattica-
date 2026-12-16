@@ -24,7 +24,7 @@ const entry = (malId, title, status, watched = 0) => ({ malId, title, image: "",
 // statuses: risposte di /mal/status in ordine (l'ultima si ripete)
 async function open(browser, { loggedIn = false, list = null, statuses, linked = false, clock = false }) {
   const ctx = await browser.newContext({ ...devices["iPhone 13"], serviceWorkers: "block" });
-  const server = { starts: [], verify: [], polls: 0 };
+  const server = { starts: [], verify: [], polls: 0, remote: null };
   if (loggedIn) await ctx.addInitScript((s) => localStorage.setItem("animeteca.auth.v1", JSON.stringify(s)), SESSION);
   if (list) await ctx.addInitScript((l) => localStorage.getItem("animeteca.v1") || localStorage.setItem("animeteca.v1", JSON.stringify(l)), list);
   await ctx.route("https://app.test/**", (route) => {
@@ -53,6 +53,10 @@ async function open(browser, { loggedIn = false, list = null, statuses, linked =
     if (p === "/auth/v1/verify") {
       server.verify.push(JSON.parse(req.postData()));
       return reply({ access_token: "t2", refresh_token: "r2", expires_in: 3600, user: { id: "u2", email: "mal-42@mal.animeteca.invalid" } });
+    }
+    if (p === "/rest/v1/animeteca_data") {
+      if (req.method() === "GET") return reply(server.remote ? [{ data: server.remote, rev: "1" }] : []);
+      return reply([{ rev: "2" }], 201);
     }
     if (p === "/rest/v1/mal_links") return reply(linked || server.verify.length ? [{ mal_name: "Simo" }] : []);
     if (req.method() === "GET") return reply([]);
@@ -139,6 +143,53 @@ async function openMenu(page) {
     assert.equal(await slow.locator("#malLink").isDisabled(), false);
     assert.deepEqual(slow.errors, []);
     await slow.context().close();
+
+    // 5. "Importa di nuovo" dopo una cancellazione fatta su un altro dispositivo: prima sincronizza, poi importa
+    const re = await open(browser, { loggedIn: true, linked: true, statuses: [{ status: "done", tokenHash: null, malName: "Simo", mal: [entry(30, "Cancellato altrove", "completed"), entry(31, "Nuovo", "watching", 1)] }] });
+    await openMenu(re);
+    await re.waitForSelector("#malReimport");
+    re.server.remote = { list: [], log: [], real: [], deleted: { anime: { "mal-30": Date.now() }, real: {} } };
+    await re.click("#malReimport");
+    await re.waitForFunction(() => /Importato 1 anime/.test(document.querySelector("#toast").textContent), null, { timeout: 15000 });
+    assert.deepEqual((await stored(re)).map((a) => a.id), ["mal-31"], "l'anime cancellato altrove non torna");
+    assert.deepEqual(re.errors, []);
+    await re.context().close();
+
+    // 6. Annulla: il pulsante torna normale
+    const cancel = await open(browser, { loggedIn: true, statuses: [{ status: "waiting" }] });
+    await openMenu(cancel);
+    await cancel.click("#malLink");
+    await cancel.waitForSelector("#malOpen");
+    await cancel.click("#malCancel");
+    await cancel.waitForSelector("#malLink:not([disabled])");
+    assert.equal(await cancel.locator("#malOpen").count(), 0);
+    assert.deepEqual(cancel.errors, []);
+    await cancel.context().close();
+
+    // 7. Esci durante l'attesa: il risultato che arriva dopo non tocca la lista
+    const out = await open(browser, { loggedIn: true, clock: true, statuses: [{ status: "waiting" }, { status: "waiting" }, { status: "done", tokenHash: null, malName: "Simo", mal: [entry(40, "Dopo", "watching", 1)] }] });
+    out.on("dialog", (d) => d.accept());
+    await openMenu(out);
+    await out.click("#malLink");
+    await out.waitForSelector("#malOpen");
+    await out.click("#accLogout");
+    await out.waitForSelector("#malLogin");
+    await out.clock.runFor(10000);
+    assert.deepEqual(await stored(out), [], "niente importazione dopo l'uscita");
+    assert.equal(await out.locator("#malOpen").count(), 0);
+    assert.deepEqual(out.errors, []);
+    await out.context().close();
+
+    // 8. Community: il nome utente proposto è quello di MyAnimeList
+    const comm = await open(browser, { loggedIn: true, linked: true, statuses: [{ status: "waiting" }] });
+    await openMenu(comm);
+    await comm.waitForFunction(() => /Collegato come Simo/.test(document.querySelector("#malBox").textContent));
+    await comm.keyboard.press("Escape");
+    await comm.evaluate(() => document.querySelector("#commBtn").click());
+    await comm.waitForSelector("#pfUser");
+    assert.equal(await comm.inputValue("#pfUser"), "simo");
+    assert.deepEqual(comm.errors, []);
+    await comm.context().close();
 
     console.log("mal-ui: tutto ok");
   } finally {

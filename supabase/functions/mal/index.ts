@@ -13,7 +13,19 @@ const CLIENT_ID = Deno.env.get("MAL_CLIENT_ID") || "";
 const CLIENT_SECRET = Deno.env.get("MAL_CLIENT_SECRET") || "";
 const REDIRECT = "https://neltgdazdgaocapgijbq.supabase.co/functions/v1/mal/callback";
 const EMAIL_DOMAIN = "mal.animeteca.invalid";
-const MAX_AGE = 10 * 60 * 1000;
+const MAX_AGE = 5 * 60 * 1000; // come l'attesa dell'app: meno tempo per usare un link MAL altrui
+
+// Messaggi per codice: la pagina di ritorno (mal-fatto.html) mostra solo questi, mai testo preso dall'indirizzo.
+const MSG: Record<string, string> = {
+  scaduta: "Richiesta scaduta: torna ad Animeteca e riprova.",
+  annullato: "Accesso a MyAnimeList annullato.",
+  mal: "MyAnimeList non risponde, riprova più tardi.",
+  conferma: "MyAnimeList non ha confermato l'accesso, riprova.",
+  profilo: "Profilo MyAnimeList non trovato.",
+  occupato: "Questo MyAnimeList è già collegato a un altro account Animeteca.",
+  altro: "Animeteca è già collegata a un altro account MyAnimeList: su MyAnimeList entra con quello e riprova.",
+  errore: "Qualcosa è andato storto, riprova.",
+};
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -23,7 +35,11 @@ const CORS = {
 const json = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data), { status, headers: { ...CORS, "Content-Type": "application/json" } });
 
-class Fail extends Error {}
+class Fail extends Error {
+  constructor(public code: string) {
+    super(MSG[code]);
+  }
+}
 
 async function api(path: string, init: RequestInit & { headers?: Record<string, string> } = {}) {
   const res = await fetch(`${BASE}${path}`, {
@@ -85,7 +101,7 @@ async function malGet(path: string, token: string) {
   const res = await fetch(path.startsWith("http") ? path : `https://api.myanimelist.net/v2${path}`, {
     headers: { Authorization: `Bearer ${token}` },
   });
-  if (!res.ok) throw new Fail("MyAnimeList non risponde, riprova più tardi.");
+  if (!res.ok) throw new Fail("mal");
   return res.json();
 }
 
@@ -134,15 +150,17 @@ async function finish(row: Record<string, string>, code: string) {
       code_verifier: row.verifier,
     }),
   });
-  if (!res.ok) throw new Fail("MyAnimeList non ha confermato l'accesso, riprova.");
+  if (!res.ok) throw new Fail("conferma");
   const { access_token } = await res.json();
   const { malId, malName, mal } = await readMal(access_token);
-  if (!malId) throw new Fail("Profilo MyAnimeList non trovato.");
+  if (!malId) throw new Fail("profilo");
 
   const existing = (await must(`/rest/v1/mal_links?select=user_id&mal_id=eq.${malId}`))[0] || null;
   let tokenHash: string | null = null;
   if (row.mode === "link") {
-    if (existing && existing.user_id !== row.link_user) throw new Fail("Questo MyAnimeList è già collegato a un altro account Animeteca.");
+    if (existing && existing.user_id !== row.link_user) throw new Fail("occupato");
+    const mine = (await must(`/rest/v1/mal_links?select=mal_id&user_id=eq.${row.link_user}`))[0];
+    if (mine && Number(mine.mal_id) !== malId) throw new Fail("altro");
     await must("/rest/v1/mal_links?on_conflict=user_id", {
       method: "POST",
       headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
@@ -152,13 +170,15 @@ async function finish(row: Record<string, string>, code: string) {
     const user = await must(`/auth/v1/admin/users/${existing.user_id}`);
     tokenHash = (await tokenFor(user.email)).tokenHash;
   } else {
-    const email = `mal-${malId}@${EMAIL_DOMAIN}`;
-    const created = await api("/auth/v1/admin/users", {
+    // Email interna con parte casuale: nessuno può registrarla prima per farsi consegnare l'account MAL di un altro.
+    // L'unico legame MAL -> account è mal_links, che scrive solo questa funzione.
+    const tag = Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, "0")).join("");
+    const email = `mal-${malId}-${tag}@${EMAIL_DOMAIN}`;
+    await must("/auth/v1/admin/users", {
       method: "POST",
-      body: JSON.stringify({ email, email_confirm: true, user_metadata: { mal_id: malId, mal_name: malName } }),
+      body: JSON.stringify({ email, email_confirm: true, app_metadata: { mal_id: malId }, user_metadata: { mal_name: malName } }),
     });
-    if (!created.ok && created.status !== 422) throw new Error(`creazione utente: HTTP ${created.status}`);
-    const t = await tokenFor(email); // 422 = esisteva già (tentativo precedente interrotto)
+    const t = await tokenFor(email);
     tokenHash = t.tokenHash;
     await must("/rest/v1/mal_links?on_conflict=user_id", {
       method: "POST",
@@ -171,8 +191,8 @@ async function finish(row: Record<string, string>, code: string) {
 
 // Le Edge Functions mostrano l'HTML come testo: la pagina di ritorno sta su GitHub Pages (mal-fatto.html).
 const DONE_PAGE = "https://simpao-g.github.io/Prova-autodidattica-/mal-fatto.html";
-function page(esito: "ok" | "annullato" | "errore", msg = "") {
-  const q = new URLSearchParams({ esito, ...(msg ? { msg } : {}) });
+function page(esito: "ok" | "annullato" | "errore", code = "") {
+  const q = new URLSearchParams({ esito, ...(code ? { code } : {}) });
   return new Response(null, { status: 302, headers: { Location: `${DONE_PAGE}?${q}` } });
 }
 
@@ -181,24 +201,24 @@ async function callback(url: URL) {
   const rows = state ? await must(`/rest/v1/mal_logins?select=*&state=eq.${encodeURIComponent(state)}&status=eq.waiting`) : [];
   const row = rows[0];
   if (!row || Date.now() - Date.parse(row.created_at) > MAX_AGE) {
-    return page("errore", "Richiesta scaduta: torna ad Animeteca e riprova.");
+    return page("errore", "scaduta");
   }
   const save = (patch: unknown) =>
-    must(`/rest/v1/mal_logins?id=eq.${row.id}`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify(patch) });
+    must(`/rest/v1/mal_logins?id=eq.${row.id}&status=eq.waiting`, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify(patch) });
   const code = url.searchParams.get("code");
   if (!code) {
-    await save({ status: "error", result: { message: "Accesso a MyAnimeList annullato." } });
-    return page("annullato", "Torna ad Animeteca.");
+    await save({ status: "error", result: { message: MSG.annullato } });
+    return page("annullato");
   }
   try {
     const result = await finish(row, code);
     await save({ status: "done", result });
     return page("ok");
   } catch (e) {
-    const message = e instanceof Fail ? e.message : "Qualcosa è andato storto, riprova.";
+    const code = e instanceof Fail ? e.code : "errore";
     if (!(e instanceof Fail)) console.error(e);
-    await save({ status: "error", result: { message } });
-    return page("errore", message);
+    await save({ status: "error", result: { message: MSG[code] } });
+    return page("errore", code);
   }
 }
 
