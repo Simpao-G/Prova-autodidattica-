@@ -1,6 +1,6 @@
 # Animeteca: contesto tecnico del progetto
 
-Riassunto per chi riprende il lavoro (persona o assistente AI). Aggiornato al 15/12/2026, **versione 20**.
+Riassunto per chi riprende il lavoro (persona o assistente AI). Aggiornato al 15/12/2026, **versione 21**.
 
 ## 1. Cos'è
 
@@ -42,7 +42,7 @@ sw.js (offline)                        traduzioni EN->IT (OPUS-MT)
   | `animeteca.profile.v1` | profilo Community |
   | `animeteca.pub.v1` | impronte della lista già pubblicata per gli amici |
 
-- **Offline**: `sw.js` con cache `animeteca-v20`. Gestisce anche le notifiche (`push`, `notificationclick`).
+- **Offline**: `sw.js` con cache `animeteca-v21`. Gestisce anche le notifiche (`push`, `notificationclick`).
   - I file dell'app si chiedono prima alla rete, poi alla cache.
   - Le copertine di AniList e MyAnimeList si prendono prima dalla cache.
   - **Va alzato il numero della cache a ogni versione.**
@@ -161,6 +161,7 @@ inserito a mano.
 | `scripts/build-rankings.mjs` | scarica la media dei siti e scrive `data/rankings.json` |
 | `supabase/setup.sql`, `supabase/community.sql`, `supabase/notifiche.sql` | tabelle e regole di sicurezza (da eseguire nel SQL Editor di Supabase) |
 | `supabase/mal.sql`, `supabase/functions/mal/` | accesso con MyAnimeList |
+| `android/`, `.github/workflows/android.yml` | app Android (WebView sul sito, APK nella release `android`; chiave di firma pubblica di proposito) |
 | `supabase/functions/notifiche/` | Edge Function delle notifiche (`index.ts`) e scelta del messaggio (`notify-core.mjs`, testata in Node) |
 | `supabase/keep-alive.sql`, `.github/workflows/keep-alive.yml` | ping che evita la pausa di Supabase |
 | `.github/workflows/update-db.yml` | aggiornamento settimanale |
@@ -170,7 +171,7 @@ inserito a mano.
 
 **Come lavorare:**
 - per provare l'app sul computer: `python3 -m http.server 8000`, poi apri http://localhost:8000;
-- prove automatiche: `node --test tests/*.test.mjs`, `node tests/rankings-ui.cjs`, `node tests/notifiche-ui.cjs` e `node tests/mal-ui.cjs` (serve Playwright);
+- prove automatiche: `node --test tests/*.test.mjs`, `node tests/rankings-ui.cjs`, `node tests/notifiche-ui.cjs`, `node tests/mal-ui.cjs` e `node tests/android-ui.cjs` (serve Playwright);
 - per pubblicare basta fare push sul branch: a ogni versione alza il numero in `index.html` e la cache in `sw.js`.
 
 ## 6. Cosa resta da fare

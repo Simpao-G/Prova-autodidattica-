@@ -1,0 +1,39 @@
+# Crea l'app Android (APK) e la mette nella pagina "Releases" del progetto, sempre allo stesso indirizzo:
+# https://github.com/Simpao-G/Prova-autodidattica-/releases/download/android/Animeteca.apk
+name: App Android
+
+on:
+  push:
+    branches: [claude/zealous-babbage-3wz0go]
+    paths: ["android/**", ".github/workflows/android.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+      - name: Costruisci l'APK
+        env:
+          VERSION_CODE: ${{ github.run_number }}
+        run: gradle -p android assembleRelease --no-daemon
+      - name: Pubblica nella pagina Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk Animeteca.apk
+          if ! gh release view android >/dev/null 2>&1; then
+            gh release create android --target "$GITHUB_SHA" --title "Animeteca per Android" \
+              --notes "Scarica Animeteca.apk qui sotto e aprilo sul telefono Android (va permessa l'installazione di app sconosciute)."
+          fi
+          gh release upload android Animeteca.apk --clobber

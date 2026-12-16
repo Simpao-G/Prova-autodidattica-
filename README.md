@@ -132,6 +132,20 @@ Come funziona: la funzione `mal` di Supabase fa l'accesso a MAL (chiavi `MAL_CLI
 segreti delle Edge Functions, dall'app registrata su myanimelist.net/apiconfig) e l'app aspetta il risultato.
 Tabelle in `supabase/mal.sql`; pagina di ritorno `mal-fatto.html`.
 
+## App per Android
+
+Su Android basta aprire il sito in Chrome e scegliere **Installa app** (versione completa, con le notifiche).
+In alternativa c'è un file APK da installare senza store:
+<https://github.com/Simpao-G/Prova-autodidattica-/releases/download/android/Animeteca.apk>
+(sul telefono va permessa l'installazione di "app sconosciute").
+
+- È il sito aperto dentro un'app (cartella `android/`); si aggiorna da solo come il sito. I link esterni si aprono nel browser.
+- Niente notifiche nell'APK (servirebbe il sistema di Google).
+- L'APK lo crea GitHub (`.github/workflows/android.yml`) a ogni modifica della cartella `android/`.
+- La chiave di firma `android/firma-pubblica.jks` è pubblica di proposito: serve solo perché gli aggiornamenti si
+  installino sopra la versione vecchia. Per pubblicarla su Play Store servirebbe una chiave segreta.
+- Su iPhone e iPad un APK non funziona: lì si usa "Aggiungi alla schermata Home".
+
 ## Notifiche
 
 Se non segni episodi da **3 giorni**, la sera verso le 20 arriva un promemoria breve e ogni volta diverso,
@@ -180,6 +194,6 @@ e apri <http://localhost:8000>.
 | `data/` | database degli anime (generato in automatico, non modificarlo a mano) |
 | `scripts/build-db.mjs` | script che crea il database da AniList |
 | `scripts/build-rankings.mjs`, `scripts/rankings-core.mjs` | classifiche settimanali (`data/rankings.json`) |
-| `tests/` | prove automatiche: `node --test tests/*.test.mjs`, `node tests/rankings-ui.cjs`, `node tests/notifiche-ui.cjs` e `node tests/mal-ui.cjs` |
+| `tests/` | prove automatiche: `node --test tests/*.test.mjs`, `node tests/rankings-ui.cjs`, `node tests/notifiche-ui.cjs`, `node tests/mal-ui.cjs` e `node tests/android-ui.cjs` |
 | `sw.js` | service worker per funzionare offline |
 | `manifest.webmanifest`, `icons/` | nome e icona dell'app installata |

@@ -1,0 +1,38 @@
+plugins {
+    id "com.android.application"
+}
+
+android {
+    namespace "io.github.simpaog.animeteca"
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "io.github.simpaog.animeteca"
+        minSdk 24
+        targetSdk 34 // 35 obbligherebbe a disegnare sotto la barra di stato
+        versionCode((System.getenv("VERSION_CODE") ?: "1").toInteger())
+        versionName "1." + (System.getenv("VERSION_CODE") ?: "0")
+    }
+
+    // Chiave pubblica di proposito (vedi README): serve solo a far installare gli aggiornamenti sopra la versione vecchia.
+    signingConfigs {
+        release {
+            storeFile rootProject.file("firma-pubblica.jks")
+            storePassword "animeteca"
+            keyAlias "animeteca"
+            keyPassword "animeteca"
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.release
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

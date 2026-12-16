@@ -2289,6 +2289,7 @@
   async function shareInvite() {
     const url = `${appUrl()}?amico=${encodeURIComponent(profile.username)}`;
     const text = `Aggiungimi su Animeteca: il mio nome utente è @${profile.username}`;
+    if (window.AnimetecaAndroid) return window.AnimetecaAndroid.share(`${text}\n${url}`); // app Android
     if (navigator.share) {
       try {
         await navigator.share({ title: "Animeteca", text, url });
@@ -2651,10 +2652,13 @@
   });
 
   $("#exportBtn").addEventListener("click", () => {
-    const blob = new Blob([JSON.stringify({ app: "animeteca", version: 3, list, log, real }, null, 2)], { type: "application/json" });
+    const json = JSON.stringify({ app: "animeteca", version: 3, list, log, real }, null, 2);
+    const name = `animeteca-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    if (window.AnimetecaAndroid) return window.AnimetecaAndroid.saveFile(name, json); // app Android: chiede dove salvare
+    const blob = new Blob([json], { type: "application/json" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = `animeteca-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = name;
     document.body.appendChild(a);
     a.click();
     a.remove();
